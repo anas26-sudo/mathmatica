@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { Table2, BookPlus, FileSpreadsheet, Users, LogOut, Download, Trash2, Plus, RefreshCw, Check, Ban, Edit3, RotateCcw, FileText, X, Upload, Paperclip, ExternalLink, Eye } from 'lucide-react';
 import { Navbar, Footer, StatusBadge, Modal, Lightbox, useNow } from '@/components/ui';
 import { list, put, del, resetDemo, isLive, uploadImage } from '@/lib/db';
-import { currentDay, cellStatus, earned, totalPoints, subId, questionRange, avgPct, streak } from '@/lib/logic';
+import { currentDay, cellStatus, earned, totalPoints, subId, questionRange, avgPct, streak, pct } from '@/lib/logic';
 
 const TABS = [['tracker', Table2, 'Tracker'], ['homework', BookPlus, 'Homework'], ['exams', FileSpreadsheet, 'Exams'], ['students', Users, 'Students']];
 const uid = () => Math.random().toString(36).slice(2, 10);
