@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Flame, Trophy, ClipboardCheck, GraduationCap, Camera, ImagePlus, Timer, Send, LogOut, X, Eye, FileQuestion, ExternalLink } from 'lucide-react';
+import { Flame, Trophy, ClipboardCheck, GraduationCap, Camera, ImagePlus, Timer, Send, LogOut, X, Eye, FileQuestion, ExternalLink, MessageSquareWarning } from 'lucide-react';
 import { Navbar, Footer, Stat, StatusBadge, Lightbox, useNow } from '@/components/ui';
 import { list, put, uploadImage } from '@/lib/db';
 import { currentDay, dayWindow, questionRange, cellStatus, earned, totalPoints, streak, fmtCountdown, subId, avgPct, pct } from '@/lib/logic';
@@ -78,7 +78,7 @@ export default function StudentPage() {
     try {
       const urls = [];
       for (let i = 0; i < files.length; i++) urls.push(await uploadImage(files[i].file, `${a.id}/${st.id}/day${cd}_${Date.now()}_${i}.jpg`));
-      await put('submissions', { id: subId(a, st.id, cd), assignmentId: a.id, studentId: st.id, day: cd, images: urls, note, status: 'review', points: 0, at: Date.now() });
+      await put('submissions', { id: subId(a, st.id, cd), assignmentId: a.id, studentId: st.id, day: cd, images: urls, note, teacherNote: todaySub?.teacherNote || '', status: 'review', points: 0, at: Date.now() });
       files.forEach((f) => URL.revokeObjectURL(f.url)); setFiles([]); setNote('');
       await load(); setMsg({ ok: `Day ${cd} uploaded! Status: Under Review until graded by an assistant.` });
     } catch (e) { setMsg({ err: 'Upload failed: ' + e.message + '. Check your connection and try again.' }); }
@@ -134,15 +134,26 @@ export default function StudentPage() {
               )}
 
               {todaySub && (
-                <p className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-                  <StatusBadge status={todaySub.status} />
-                  {todaySub.status === 'rejected'
-                    ? 'Your teacher asked you to redo this day. Upload again before the timer ends.'
-                    : todaySub.status === 'review'
-                    ? 'Uploaded & Under Review. Points will be added once graded by an assistant.'
-                    : `Graded & Submitted (${todaySub.points}/${a.pts} pts).`}
-                  <button className="btn btn-ghost !py-1 text-xs" onClick={() => setView({ images: todaySub.images, title: `Day ${todaySub.day} homework` })}><Eye size={14} />View my upload</button>
-                </p>
+                <div className="mt-4 space-y-2">
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <StatusBadge status={todaySub.status} />
+                    {todaySub.status === 'rejected'
+                      ? 'Your teacher asked you to redo this day. Upload again before the timer ends.'
+                      : todaySub.status === 'review'
+                      ? 'Uploaded & Under Review. Points will be added once graded by an assistant.'
+                      : `Graded & Submitted (${todaySub.points}/${a.pts} pts).`}
+                    <button className="btn btn-ghost !py-1 text-xs" onClick={() => setView({ images: todaySub.images, title: `Day ${todaySub.day} homework`, teacherNote: todaySub.teacherNote })}><Eye size={14} />View my upload</button>
+                  </p>
+                  {todaySub.teacherNote && (
+                    <div className="rounded-lg border border-amber-400/40 bg-amber-400/10 p-3 text-sm text-amber-200 flex items-start gap-2">
+                      <MessageSquareWarning size={18} className="shrink-0 text-amber-300 mt-0.5" />
+                      <div>
+                        <strong className="block text-xs uppercase tracking-wide text-amber-300">Teacher Correction Note · ملاحظات التصحيح:</strong>
+                        <span>{todaySub.teacherNote}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
 
               <div className="mt-5 grid grid-cols-2 gap-3">
@@ -181,13 +192,16 @@ export default function StudentPage() {
                     <div className="font-bold text-white">Day {d}</div>
                     <div className="mb-2 text-xs text-slate-400">Q{x}–{y}</div>
                     <StatusBadge status={s} short />
+                    {bySub[d]?.teacherNote && (
+                      <p className="mt-1.5 text-[11px] text-amber-300 line-clamp-2" title={bySub[d].teacherNote}>Note: {bySub[d].teacherNote}</p>
+                    )}
                   </div>
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {dQs.length > 0 && (
                       <button onClick={() => openQuestions(dQs, `Day ${d} Questions (Q${x}–${y})`)} className="text-[11px] text-cyan2 hover:underline">Qs</button>
                     )}
                     {bySub[d] && (
-                      <button onClick={() => setView({ images: bySub[d].images, title: `Day ${d} solution` })} className="text-[11px] text-slate-300 hover:underline">My Sol</button>
+                      <button onClick={() => setView({ images: bySub[d].images, title: `Day ${d} solution`, teacherNote: bySub[d].teacherNote })} className="text-[11px] text-slate-300 hover:underline">My Sol</button>
                     )}
                   </div>
                 </div>
@@ -206,7 +220,7 @@ export default function StudentPage() {
       {view && <Lightbox images={view.images} title={view.title} onClose={() => setView(null)} />}
       {qModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setQModal(null)}>
-          <div className="panel max-h-[85vh] w-full max-w-2xl overflow-y-auto p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="panel max-h-[85vh] w-full max-w-2xl overflow-y-auto p-5" style={{ background: '#0A1428' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-neon/20 pb-3 mb-4">
               <h3 className="text-lg font-bold text-white">{qModal.title}</h3>
               <button onClick={() => setQModal(null)} className="text-slate-400 hover:text-white"><X size={20} /></button>

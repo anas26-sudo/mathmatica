@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Table2, BookPlus, FileSpreadsheet, Users, LogOut, Download, Trash2, Plus, RefreshCw, Check, Ban, Edit3, RotateCcw, FileText, X, Upload, Paperclip, ExternalLink, Eye } from 'lucide-react';
+import { Table2, BookPlus, FileSpreadsheet, Users, LogOut, Download, Trash2, Plus, RefreshCw, Check, Ban, Edit3, RotateCcw, FileText, X, Upload, Paperclip, ExternalLink, Eye, Archive } from 'lucide-react';
 import { Navbar, Footer, StatusBadge, Modal, Lightbox, useNow } from '@/components/ui';
 import { list, put, del, resetDemo, isLive, uploadImage } from '@/lib/db';
 import { currentDay, cellStatus, earned, totalPoints, subId, questionRange, avgPct, streak, pct } from '@/lib/logic';
@@ -17,6 +17,7 @@ export default function Admin() {
   const [D, setD] = useState({ students: [], assignments: [], submissions: [], scores: [] });
   const [err, setErr] = useState('');
   const [selectedHwId, setSelectedHwId] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
   const [viewImages, setViewImages] = useState(null);
   const [qModal, setQModal] = useState(null);
 
@@ -34,11 +35,17 @@ export default function Admin() {
 
   const sortedHw = useMemo(() => [...D.assignments].sort((x, y) => (y.createdAt || new Date(y.start).getTime()) - (x.createdAt || new Date(x.start).getTime())), [D.assignments]);
 
+  // Active = still running or upcoming (currentDay <= days). Finished = currentDay > days
+  const activeHwList = useMemo(() => sortedHw.filter((hw) => currentDay(hw, now) <= hw.days), [sortedHw, now]);
+  const archivedHwList = useMemo(() => sortedHw.filter((hw) => currentDay(hw, now) > hw.days), [sortedHw, now]);
+
+  const trackerPool = showArchived ? archivedHwList : (activeHwList.length ? activeHwList : sortedHw);
+
   useEffect(() => {
-    if (sortedHw.length && (!selectedHwId || !sortedHw.find((x) => x.id === selectedHwId))) {
-      setSelectedHwId(sortedHw[0].id);
+    if (trackerPool.length && (!selectedHwId || !trackerPool.find((x) => x.id === selectedHwId))) {
+      setSelectedHwId(trackerPool[0].id);
     }
-  }, [sortedHw, selectedHwId]);
+  }, [trackerPool, selectedHwId]);
 
   const openQuestions = (items, title) => {
     if (!items?.length) return;
@@ -52,7 +59,7 @@ export default function Admin() {
 
   if (!ok) return null;
 
-  const a = sortedHw.find((x) => x.id === selectedHwId) || sortedHw[0] || null;
+  const a = sortedHw.find((x) => x.id === selectedHwId) || trackerPool[0] || sortedHw[0] || null;
   const act = async (fn) => { try { await fn(); await load(); } catch (e) { setErr(e.message); } };
   const out = <button className="btn btn-ghost !py-2 text-sm" onClick={() => { sessionStorage.removeItem('mm_admin'); router.push('/'); }}><LogOut size={16} />Log out</button>;
 
@@ -68,8 +75,22 @@ export default function Admin() {
           ))}
         </nav>
         <div className="mt-5">
-          {tab === 'tracker' && <Tracker D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} now={now} act={act} openQuestions={openQuestions} />}
-          {tab === 'homework' && <Homework D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} act={act} openQuestions={openQuestions} />}
+          {tab === 'tracker' && (
+            <Tracker
+              D={D}
+              trackerPool={trackerPool}
+              archivedCount={archivedHwList.length}
+              activeCount={activeHwList.length}
+              showArchived={showArchived}
+              setShowArchived={setShowArchived}
+              a={a}
+              setSelectedHwId={setSelectedHwId}
+              now={now}
+              act={act}
+              openQuestions={openQuestions}
+            />
+          )}
+          {tab === 'homework' && <Homework D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} now={now} act={act} openQuestions={openQuestions} />}
           {tab === 'exams' && <Exams D={D} act={act} />}
           {tab === 'students' && <Students D={D} sortedHw={sortedHw} now={now} act={act} />}
         </div>
@@ -108,7 +129,7 @@ export default function Admin() {
 }
 
 /* ---------------- Tracker ---------------- */
-function Tracker({ D, sortedHw, a, setSelectedHwId, now, act, openQuestions }) {
+function Tracker({ D, trackerPool, archivedCount, activeCount, showArchived, setShowArchived, a, setSelectedHwId, now, act, openQuestions }) {
   const [grade, setGrade] = useState('All');
   const [group, setGroup] = useState('All');
   const [cell, setCell] = useState(null);
@@ -130,13 +151,25 @@ function Tracker({ D, sortedHw, a, setSelectedHwId, now, act, openQuestions }) {
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2.5">
         <select className="input !w-auto font-semibold text-cyan2" value={a.id} onChange={(e) => setSelectedHwId(e.target.value)} aria-label="Select Homework">
-          {sortedHw.map((hw) => <option key={hw.id} value={hw.id}>{hw.title} ({hw.targetGrade || 'All'} · {hw.targetGroup || 'All'})</option>)}
+          {trackerPool.map((hw) => <option key={hw.id} value={hw.id}>{hw.title} ({hw.targetGrade || 'All'} · {hw.targetGroup || 'All'})</option>)}
         </select>
+
+        {archivedCount > 0 && (
+          <button
+            onClick={() => setShowArchived(!showArchived)}
+            className={`btn !py-2 !px-3 text-xs ${showArchived ? 'border-amber-400/50 bg-amber-400/15 text-amber-300' : 'btn-ghost text-slate-300'}`}
+            title="Switch between current weeks and finished weeks"
+          >
+            <Archive size={14} />
+            {showArchived ? `Back to Active (${activeCount})` : `Archived Weeks (${archivedCount})`}
+          </button>
+        )}
+
         <select className="input !w-auto" value={grade} onChange={(e) => setGrade(e.target.value)} aria-label="Filter by grade">{grades.map((g) => <option key={g} value={g}>{g === 'All' ? 'All Grades' : g}</option>)}</select>
         <select className="input !w-auto" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Filter by group">{groups.map((g) => <option key={g} value={g}>{g === 'All' ? 'All Groups' : g}</option>)}</select>
-        <span className="text-sm text-slate-300">{cd < 1 ? 'Not started' : cd > a.days ? 'Finished' : `Day ${cd}`}</span>
+        <span className="text-sm text-slate-300">{cd < 1 ? 'Not started' : cd > a.days ? 'Finished (Archived)' : `Day ${cd}`}</span>
         <span className="ml-auto flex flex-wrap gap-2"><StatusBadge status="submitted" short /><StatusBadge status="review" short /><StatusBadge status="pending" short /><StatusBadge status="missed" short /><StatusBadge status="rejected" short /></span>
       </div>
       <div className="panel overflow-x-auto">
@@ -172,11 +205,12 @@ function Tracker({ D, sortedHw, a, setSelectedHwId, now, act, openQuestions }) {
 function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
   const st = cellStatus(a, sub, d, now);
   const [pts, setPts] = useState(sub?.status === 'submitted' ? sub.points : a.pts);
+  const [feedback, setFeedback] = useState(sub?.teacherNote || '');
   const [big, setBig] = useState(null);
   const [x, y] = questionRange(a, d);
   const dayQs = [...(a.dayFiles?.[d] || []), ...(a.sheets || [])];
-  const save = (patch) => act(async () => { await put('submissions', { ...sub, ...patch }); onClose(); });
-  const grant = () => act(async () => { await put('submissions', { id: subId(a, s.id, d), assignmentId: a.id, studentId: s.id, day: d, images: [], note: 'Granted by teacher', status: 'submitted', points: a.pts, at: Date.now() }); onClose(); });
+  const save = (patch) => act(async () => { await put('submissions', { ...sub, teacherNote: feedback.trim(), ...patch }); onClose(); });
+  const grant = () => act(async () => { await put('submissions', { id: subId(a, s.id, d), assignmentId: a.id, studentId: s.id, day: d, images: [], note: 'Granted by teacher', teacherNote: feedback.trim(), status: 'submitted', points: a.pts, at: Date.now() }); onClose(); });
   return (
     <Modal onClose={onClose} title={`${s.name} — Day ${d} (Q${x}–${y})`} wide>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -192,7 +226,7 @@ function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
       </div>
       {sub ? (
         <>
-          {sub.note && <p className="mb-3 rounded-lg bg-ink/70 p-3 text-sm text-slate-200">“{sub.note}”</p>}
+          {sub.note && <p className="mb-3 rounded-lg bg-ink/70 p-3 text-sm text-slate-200">Student note: “{sub.note}”</p>}
           {sub.images.length === 0 ? <p className="text-sm text-slate-400">No images (teacher override).</p> : (
             <>
               {big !== null && <img src={sub.images[big]} alt="Homework" className="mx-auto mb-3 max-h-[55vh] rounded-lg border border-neon/30 bg-white" />}
@@ -200,7 +234,19 @@ function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
               {big === null && <p className="mt-2 text-xs text-slate-400">Tap a thumbnail to enlarge.</p>}
             </>
           )}
-          <div className="mt-5 flex flex-wrap items-end gap-3">
+
+          <div className="mt-4">
+            <label className="block text-xs font-semibold text-cyan2 mb-1">Correction Note / Mistakes Feedback (ملاحظات الأخطاء للطالب):</label>
+            <textarea
+              className="input text-sm"
+              rows={2}
+              placeholder="مثال: غلطت في سؤال 4 عشان نسيت الإشارة السالبة، وسؤال 7 محتاج خطوة تبسيط..."
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+            />
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-end gap-3">
             <label className="text-sm">Points (0–{a.pts})<input type="number" min="0" max={a.pts} className="input mt-1 !w-28" value={pts} onChange={(e) => setPts(e.target.value)} /></label>
             <button className="btn" onClick={() => save({ status: 'submitted', points: Math.max(0, Math.min(a.pts, +pts || 0)) })}><Check size={16} />Approve & Submit</button>
             <button className="btn btn-danger" onClick={() => save({ status: 'rejected', points: 0 })}><Ban size={16} />Reject (0 pts)</button>
@@ -209,6 +255,10 @@ function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
       ) : st === 'locked' ? <p className="text-slate-300">This day has not opened yet.</p> : (
         <>
           <p className="text-slate-300">{st === 'missed' ? 'No submission before the deadline. Late uploads are locked for the student.' : 'The student has not submitted yet.'}</p>
+          <div className="mt-3">
+            <label className="block text-xs text-slate-300 mb-1">Optional Note:</label>
+            <input className="input text-sm" placeholder="Note for student..." value={feedback} onChange={(e) => setFeedback(e.target.value)} />
+          </div>
           <button className="btn mt-4" onClick={grant}><Check size={16} />Override: mark as submitted ({a.pts} pts)</button>
         </>
       )}
@@ -217,7 +267,7 @@ function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
 }
 
 /* ---------------- Homework ---------------- */
-function Homework({ D, sortedHw, a, setSelectedHwId, act, openQuestions }) {
+function Homework({ D, sortedHw, a, setSelectedHwId, now, act, openQuestions }) {
   const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const [f, setF] = useState({ title: '', total: 70, days: 7, pts: 10, start: local(new Date()), targetGrade: 'All', targetGroup: 'All' });
   const [sheetFiles, setSheetFiles] = useState([]);
@@ -462,24 +512,32 @@ function Homework({ D, sortedHw, a, setSelectedHwId, act, openQuestions }) {
         <h3 className="text-base font-bold text-white mb-3">All Published Homeworks ({sortedHw.length})</h3>
         {sortedHw.length === 0 ? <p className="text-sm text-slate-400">No homework batches created yet.</p> : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[600px] text-sm">
+            <table className="w-full min-w-[650px] text-sm">
               <thead><tr className="border-b border-neon/25 text-left text-slate-300">
-                <th className="p-2.5">Title</th><th className="p-2.5">Target</th><th className="p-2.5">Questions / Days</th><th className="p-2.5">Start Date</th><th className="p-2.5 text-right">Actions</th>
+                <th className="p-2.5">Title</th><th className="p-2.5">Status</th><th className="p-2.5">Target</th><th className="p-2.5">Questions / Days</th><th className="p-2.5">Start Date</th><th className="p-2.5 text-right">Actions</th>
               </tr></thead>
               <tbody>
-                {sortedHw.map((hw) => (
-                  <tr key={hw.id} onClick={() => setSelectedHwId(hw.id)} className={`cursor-pointer border-b border-neon/10 transition ${a?.id === hw.id ? 'bg-neon/10' : 'hover:bg-white/5'}`}>
-                    <td className="p-2.5 font-semibold text-white">{hw.title} {a?.id === hw.id && <span className="ml-2 rounded bg-cyan2/20 px-1.5 py-0.5 text-[10px] text-cyan2">Selected</span>}</td>
-                    <td className="p-2.5 text-cyan2">{hw.targetGrade || 'All'} · {hw.targetGroup || 'All'}</td>
-                    <td className="p-2.5 text-slate-300">{hw.total} Qs / {hw.days} Days</td>
-                    <td className="p-2.5 text-slate-400">{new Date(hw.start).toLocaleDateString()}</td>
-                    <td className="p-2.5 text-right space-x-2" onClick={(e) => e.stopPropagation()}>
-                      <button onClick={() => startEdit(hw)} className="text-cyan2 hover:underline text-xs">Edit</button>
-                      <button onClick={() => resetHwSubmissions(hw)} className="text-amber-300 hover:underline text-xs">Reset</button>
-                      <button onClick={() => deleteHw(hw)} className="text-red-400 hover:underline text-xs">Delete</button>
-                    </td>
-                  </tr>
-                ))}
+                {sortedHw.map((hw) => {
+                  const isFinished = currentDay(hw, now) > hw.days;
+                  return (
+                    <tr key={hw.id} onClick={() => setSelectedHwId(hw.id)} className={`cursor-pointer border-b border-neon/10 transition ${a?.id === hw.id ? 'bg-neon/10' : 'hover:bg-white/5'}`}>
+                      <td className="p-2.5 font-semibold text-white">{hw.title} {a?.id === hw.id && <span className="ml-2 rounded bg-cyan2/20 px-1.5 py-0.5 text-[10px] text-cyan2">Selected</span>}</td>
+                      <td className="p-2.5">
+                        {isFinished
+                          ? <span className="rounded bg-slate-500/20 px-2 py-0.5 text-xs text-slate-300">Finished</span>
+                          : <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-xs text-emerald-300">Active</span>}
+                      </td>
+                      <td className="p-2.5 text-cyan2">{hw.targetGrade || 'All'} · {hw.targetGroup || 'All'}</td>
+                      <td className="p-2.5 text-slate-300">{hw.total} Qs / {hw.days} Days</td>
+                      <td className="p-2.5 text-slate-400">{new Date(hw.start).toLocaleDateString()}</td>
+                      <td className="p-2.5 text-right space-x-2" onClick={(e) => e.stopPropagation()}>
+                        <button onClick={() => startEdit(hw)} className="text-cyan2 hover:underline text-xs">Edit</button>
+                        <button onClick={() => resetHwSubmissions(hw)} className="text-amber-300 hover:underline text-xs">Reset</button>
+                        <button onClick={() => deleteHw(hw)} className="text-red-400 hover:underline text-xs">Delete</button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -553,15 +611,20 @@ function Students({ D, sortedHw, now, act }) {
     for (const x of D.scores.filter((x) => x.studentId === s.id)) await del('scores', x.id);
   });
 
-  const getStudentHw = (s) => sortedHw.find((hw) => (!hw.targetGrade || hw.targetGrade === 'All' || hw.targetGrade === s.grade) && (!hw.targetGroup || hw.targetGroup === 'All' || hw.targetGroup === s.group)) || null;
+  // Get ALL homeworks for this student's grade & group, ordered chronologically (Week 1, Week 2, ...)
+  const getStudentHomeworks = (s) =>
+    sortedHw
+      .filter((hw) => (!hw.targetGrade || hw.targetGrade === 'All' || hw.targetGrade === s.grade) && (!hw.targetGroup || hw.targetGroup === 'All' || hw.targetGroup === s.group))
+      .sort((x, y) => new Date(x.start) - new Date(y.start));
 
   function exportCsv() {
-    const head = ['Name', 'Code', 'PIN', 'Grade', 'Group', 'Homework points', 'Total points', 'Streak', 'Quiz avg %', 'Monthly avg %', 'Monthly Notes'];
+    const head = ['Name', 'Code', 'PIN', 'Grade', 'Group', 'Total Homework Points', 'Quiz avg %', 'Monthly avg %', 'Monthly Notes'];
     const rows = D.students.map((s) => {
-      const hw = getStudentHw(s);
-      const mine = hw ? D.submissions.filter((x) => x.studentId === s.id && x.assignmentId === hw.id) : [];
+      const hws = getStudentHomeworks(s);
+      const allMine = D.submissions.filter((x) => x.studentId === s.id && hws.some((h) => h.id === x.assignmentId));
+      const allMax = hws.reduce((sum, h) => sum + totalPoints(h), 0);
       const sc = D.scores.filter((x) => x.studentId === s.id);
-      return [s.name, s.code, s.pin || '', s.grade, s.group, earned(mine), hw ? totalPoints(hw) : 0, hw ? streak(hw, mine, now) : 0, avgPct(sc.filter((x) => x.type === 'quiz')) ?? '', avgPct(sc.filter((x) => x.type === 'monthly')) ?? '', s.notes || ''];
+      return [s.name, s.code, s.pin || '', s.grade, s.group, `${earned(allMine)}/${allMax}`, avgPct(sc.filter((x) => x.type === 'quiz')) ?? '', avgPct(sc.filter((x) => x.type === 'monthly')) ?? '', s.notes || ''];
     });
     const csv = '\ufeff' + [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
     const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); el.download = 'mathmatica-report.csv'; el.click();
@@ -579,45 +642,61 @@ function Students({ D, sortedHw, now, act }) {
     };
 
     const cards = targetStudents.map((s) => {
-      const hw = getStudentHw(s);
-      const mine = hw ? D.submissions.filter((x) => x.studentId === s.id && x.assignmentId === hw.id) : [];
+      const hws = getStudentHomeworks(s);
+      const allMine = D.submissions.filter((x) => x.studentId === s.id && hws.some((h) => h.id === x.assignmentId));
+      const totalAllEarned = earned(allMine);
+      const totalAllMax = hws.reduce((sum, h) => sum + totalPoints(h), 0);
       const sc = D.scores.filter((x) => x.studentId === s.id);
       const qz = sc.filter((x) => x.type === 'quiz');
       const mn = sc.filter((x) => x.type === 'monthly');
 
-      const daysRows = hw ? Array.from({ length: hw.days }, (_, i) => {
-        const d = i + 1;
-        const sub = mine.find((x) => x.day === d);
-        const st = cellStatus(hw, sub, d, now);
-        const [qStart, qEnd] = questionRange(hw, d);
-        const [label, cls] = statusLabels[st] || ['—', ''];
-        const ptsText = sub?.status === 'submitted' ? `${sub.points} / ${hw.pts}` : (st === 'missed' || st === 'rejected' ? `0 / ${hw.pts}` : '—');
-        const dateText = sub?.at ? new Date(sub.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '—';
-        const studentNote = sub?.note ? ` — "${sub.note}"` : '';
-        return `<tr>
-          <td><strong>Day ${d}</strong></td>
-          <td>Q${qStart}–${qEnd}</td>
-          <td><span class="pill ${cls}">${label}</span>${studentNote}</td>
-          <td><strong>${ptsText}</strong></td>
-          <td>${dateText}</td>
-        </tr>`;
-      }).join('') : '';
+      let totalDoneDays = 0;
+      let totalMissedDays = 0;
 
-      const submittedCount = hw ? Array.from({ length: hw.days }, (_, i) => i + 1).filter((d) => {
-        const st = cellStatus(hw, mine.find((x) => x.day === d), d, now);
-        return st === 'submitted' || st === 'review';
-      }).length : 0;
+      const weeksHtml = hws.map((hw) => {
+        const mine = D.submissions.filter((x) => x.studentId === s.id && x.assignmentId === hw.id);
+        const daysRows = Array.from({ length: hw.days }, (_, i) => {
+          const d = i + 1;
+          const sub = mine.find((x) => x.day === d);
+          const st = cellStatus(hw, sub, d, now);
+          if (st === 'submitted' || st === 'review') totalDoneDays++;
+          if (st === 'missed') totalMissedDays++;
 
-      const missedCount = hw ? Array.from({ length: hw.days }, (_, i) => i + 1).filter((d) => {
-        return cellStatus(hw, mine.find((x) => x.day === d), d, now) === 'missed';
-      }).length : 0;
+          const [qStart, qEnd] = questionRange(hw, d);
+          const [label, cls] = statusLabels[st] || ['—', ''];
+          const ptsText = sub?.status === 'submitted' ? `${sub.points} / ${hw.pts}` : (st === 'missed' || st === 'rejected' ? `0 / ${hw.pts}` : '—');
+          const dateText = sub?.at ? new Date(sub.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '—';
+          const feedbackHtml = sub?.teacherNote ? `<div class="fb-note"><strong>Correction Note:</strong> ${sub.teacherNote}</div>` : '';
+
+          return `<tr>
+            <td><strong>Day ${d}</strong></td>
+            <td>Q${qStart}–${qEnd}</td>
+            <td><span class="pill ${cls}">${label}</span>${feedbackHtml}</td>
+            <td><strong>${ptsText}</strong></td>
+            <td>${dateText}</td>
+          </tr>`;
+        }).join('');
+
+        return `
+          <div class="week-block">
+            <div class="week-head">
+              <span>${hw.title}</span>
+              <span>Week Score: <strong>${earned(mine)} / ${totalPoints(hw)} pts</strong></span>
+            </div>
+            <table>
+              <thead><tr><th>Day</th><th>Questions</th><th>Status & Feedback</th><th>Points</th><th>Submitted At</th></tr></thead>
+              <tbody>${daysRows}</tbody>
+            </table>
+          </div>
+        `;
+      }).join('');
 
       return `
         <div class="card">
           <div class="header">
             <div>
               <h1>Mathmatica</h1>
-              <p class="sub">Detailed Monthly Performance Report · ${monthName}</p>
+              <p class="sub">Comprehensive Monthly Report (Week-by-Week) · ${monthName}</p>
             </div>
             <div class="teacher">
               <strong>AI Eng. Anas Ayman</strong><br/>
@@ -631,19 +710,13 @@ function Students({ D, sortedHw, now, act }) {
             <div><strong>Group:</strong> ${s.group}</div>
           </div>
           <div class="stats">
-            <div class="stat"><span>Homework Points</span><strong>${earned(mine)} / ${hw ? totalPoints(hw) : 0}</strong></div>
-            <div class="stat"><span>Days Done / Missed</span><strong>${submittedCount} Done · ${missedCount} Missed</strong></div>
+            <div class="stat"><span>Total HW Points</span><strong>${totalAllEarned} / ${totalAllMax}</strong></div>
+            <div class="stat"><span>Total Days</span><strong>${totalDoneDays} Done · ${totalMissedDays} Missed</strong></div>
             <div class="stat"><span>Session Quizzes</span><strong>${avgPct(qz) !== null ? avgPct(qz) + '%' : 'N/A'}</strong></div>
             <div class="stat"><span>Monthly Exams</span><strong>${avgPct(mn) !== null ? avgPct(mn) + '%' : 'N/A'}</strong></div>
           </div>
 
-          ${hw ? `
-            <h3 class="sec-title">Daily Homework Breakdown · ${hw.title}</h3>
-            <table>
-              <thead><tr><th>Day</th><th>Questions</th><th>Status</th><th>Points</th><th>Submitted At</th></tr></thead>
-              <tbody>${daysRows}</tbody>
-            </table>
-          ` : ''}
+          ${hws.length ? `<h3 class="sec-title">Homework Breakdown (Week by Week)</h3>${weeksHtml}` : ''}
 
           ${sc.length ? `
             <h3 class="sec-title">Quizzes & Monthly Exams</h3>
@@ -651,7 +724,7 @@ function Students({ D, sortedHw, now, act }) {
           ` : ''}
 
           <div class="notes">
-            <strong>Teacher Monthly Notes · ملاحظات المعلم:</strong>
+            <strong>Teacher Monthly Summary · ملاحظات المعلم:</strong>
             <p>${s.notes ? s.notes.replace(/\n/g, '<br/>') : 'Keep up the good work and maintain daily practice.'}</p>
           </div>
         </div>
@@ -663,7 +736,7 @@ function Students({ D, sortedHw, now, act }) {
       <html><head><title>Mathmatica Detailed Monthly Report</title>
       <style>
         body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
-        .card { border: 2px solid #0284c7; border-radius: 14px; padding: 20px; max-width: 780px; margin: 0 auto 20px; }
+        .card { border: 2px solid #0284c7; border-radius: 14px; padding: 20px; max-width: 800px; margin: 0 auto 20px; }
         .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 14px; }
         .header h1 { margin: 0; color: #0284c7; font-size: 24px; }
         .sub { margin: 3px 0 0; color: #475569; font-size: 12px; }
@@ -673,11 +746,15 @@ function Students({ D, sortedHw, now, act }) {
         .stat { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; text-align: center; }
         .stat span { display: block; font-size: 10px; color: #64748b; margin-bottom: 3px; }
         .stat strong { font-size: 15px; color: #0f172a; }
-        .sec-title { font-size: 13px; color: #0369a1; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .4px; }
+        .sec-title { font-size: 13px; color: #0369a1; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: .4px; }
+        .week-block { border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; margin-bottom: 12px; }
+        .week-head { display: flex; justify-content: space-between; background: #e0f2fe; color: #0369a1; padding: 7px 12px; font-size: 12px; font-weight: 700; }
+        .week-block table { margin-bottom: 0; border: none; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
-        th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
-        th { background: #f1f5f9; font-weight: 600; }
+        th, td { border-bottom: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; padding: 6px 10px; text-align: left; }
+        th { background: #f8fafc; font-weight: 600; }
         .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-weight: 600; font-size: 11px; }
+        .fb-note { margin-top: 4px; font-size: 11px; color: #b45309; background: #fef3c7; padding: 3px 6px; border-radius: 4px; }
         .st-ok { background: #dcfce7; color: #166534; }
         .st-rev { background: #e0f2fe; color: #075985; }
         .st-miss { background: #fee2e2; color: #991b1b; }
@@ -687,7 +764,7 @@ function Students({ D, sortedHw, now, act }) {
         .notes { background: #f0f9ff; border-left: 4px solid #0284c7; padding: 12px; border-radius: 8px; font-size: 13px; margin-top: 10px; }
         .notes p { margin: 5px 0 0; line-height: 1.5; }
         .page-break { page-break-after: always; }
-        @media print { body { padding: 0; } .card { border: 1.5px solid #0284c7; } }
+        @media print { body { padding: 0; } .card { border: 1.5px solid #0284c7; } .week-block { break-inside: avoid; } }
       </style></head><body>${cards}
       <script>window.onload = () => { window.print(); };</script>
       </body></html>
