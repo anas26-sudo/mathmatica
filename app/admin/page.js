@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Table2, BookPlus, FileSpreadsheet, Users, LogOut, Download, Trash2, Plus, RefreshCw, Check, Ban, Edit3, RotateCcw, FileText, X, Upload, Paperclip, ExternalLink } from 'lucide-react';
-import { Navbar, Footer, StatusBadge, Modal, useNow } from '@/components/ui';
+import { Table2, BookPlus, FileSpreadsheet, Users, LogOut, Download, Trash2, Plus, RefreshCw, Check, Ban, Edit3, RotateCcw, FileText, X, Upload, Paperclip, ExternalLink, Eye } from 'lucide-react';
+import { Navbar, Footer, StatusBadge, Modal, Lightbox, useNow } from '@/components/ui';
 import { list, put, del, resetDemo, isLive, uploadImage } from '@/lib/db';
 import { currentDay, cellStatus, earned, totalPoints, subId, questionRange, avgPct, streak } from '@/lib/logic';
 
@@ -17,6 +17,8 @@ export default function Admin() {
   const [D, setD] = useState({ students: [], assignments: [], submissions: [], scores: [] });
   const [err, setErr] = useState('');
   const [selectedHwId, setSelectedHwId] = useState('');
+  const [viewImages, setViewImages] = useState(null);
+  const [qModal, setQModal] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -38,6 +40,16 @@ export default function Admin() {
     }
   }, [sortedHw, selectedHwId]);
 
+  const openQuestions = (items, title) => {
+    if (!items?.length) return;
+    const onlyImages = items.every((x) => !x.isPdf);
+    if (onlyImages) {
+      setViewImages({ images: items.map((x) => x.url), title });
+    } else {
+      setQModal({ items, title });
+    }
+  };
+
   if (!ok) return null;
 
   const a = sortedHw.find((x) => x.id === selectedHwId) || sortedHw[0] || null;
@@ -56,20 +68,47 @@ export default function Admin() {
           ))}
         </nav>
         <div className="mt-5">
-          {tab === 'tracker' && <Tracker D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} now={now} act={act} />}
-          {tab === 'homework' && <Homework D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} act={act} />}
+          {tab === 'tracker' && <Tracker D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} now={now} act={act} openQuestions={openQuestions} />}
+          {tab === 'homework' && <Homework D={D} sortedHw={sortedHw} a={a} setSelectedHwId={setSelectedHwId} act={act} openQuestions={openQuestions} />}
           {tab === 'exams' && <Exams D={D} act={act} />}
           {tab === 'students' && <Students D={D} sortedHw={sortedHw} now={now} act={act} />}
         </div>
         {!isLive && <button className="btn btn-ghost mt-8 !py-2 text-xs" onClick={() => act(async () => { if (confirm('Reset demo data?')) await resetDemo(); })}><RefreshCw size={14} />Reset demo data</button>}
       </main>
       <Footer />
+
+      {viewImages && <Lightbox images={viewImages.images} title={viewImages.title} onClose={() => setViewImages(null)} />}
+      {qModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => setQModal(null)}>
+          <div className="panel max-h-[85vh] w-full max-w-2xl overflow-y-auto p-5" style={{ background: '#0A1428' }} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-neon/20 pb-3 mb-4">
+              <h3 className="text-lg font-bold text-white">{qModal.title}</h3>
+              <button onClick={() => setQModal(null)} className="text-slate-400 hover:text-white"><X size={20} /></button>
+            </div>
+            <div className="space-y-4">
+              {qModal.items.map((item, idx) => (
+                <div key={idx} className="rounded-lg border border-neon/20 bg-ink/60 p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-semibold text-cyan2">{item.name}</span>
+                    <a href={item.url} target="_blank" rel="noreferrer" className="btn btn-ghost !py-1 !px-2.5 text-xs"><ExternalLink size={13} />Open / Download</a>
+                  </div>
+                  {item.isPdf ? (
+                    <iframe src={item.url} className="h-96 w-full rounded border border-neon/20 bg-white" title={item.name} />
+                  ) : (
+                    <img src={item.url} alt={item.name} className="max-h-96 mx-auto rounded border border-neon/20 bg-white" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
 
 /* ---------------- Tracker ---------------- */
-function Tracker({ D, sortedHw, a, setSelectedHwId, now, act }) {
+function Tracker({ D, sortedHw, a, setSelectedHwId, now, act, openQuestions }) {
   const [grade, setGrade] = useState('All');
   const [group, setGroup] = useState('All');
   const [cell, setCell] = useState(null);
@@ -125,21 +164,32 @@ function Tracker({ D, sortedHw, a, setSelectedHwId, now, act }) {
           </tbody>
         </table>
       </div>
-      {cell && <CellModal a={a} now={now} {...cell} sub={sub(cell.s.id, cell.d)} act={act} onClose={() => setCell(null)} />}
+      {cell && <CellModal a={a} now={now} {...cell} sub={sub(cell.s.id, cell.d)} act={act} openQuestions={openQuestions} onClose={() => setCell(null)} />}
     </>
   );
 }
 
-function CellModal({ a, s, d, sub, now, act, onClose }) {
+function CellModal({ a, s, d, sub, now, act, openQuestions, onClose }) {
   const st = cellStatus(a, sub, d, now);
   const [pts, setPts] = useState(sub?.status === 'submitted' ? sub.points : a.pts);
   const [big, setBig] = useState(null);
   const [x, y] = questionRange(a, d);
+  const dayQs = [...(a.dayFiles?.[d] || []), ...(a.sheets || [])];
   const save = (patch) => act(async () => { await put('submissions', { ...sub, ...patch }); onClose(); });
   const grant = () => act(async () => { await put('submissions', { id: subId(a, s.id, d), assignmentId: a.id, studentId: s.id, day: d, images: [], note: 'Granted by teacher', status: 'submitted', points: a.pts, at: Date.now() }); onClose(); });
   return (
     <Modal onClose={onClose} title={`${s.name} — Day ${d} (Q${x}–${y})`} wide>
-      <div className="mb-3 flex items-center gap-2"><StatusBadge status={st} />{sub && <span className="text-xs text-slate-400">{new Date(sub.at).toLocaleString()}</span>}</div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <StatusBadge status={st} />
+          {sub && <span className="text-xs text-slate-400">{new Date(sub.at).toLocaleString()}</span>}
+        </div>
+        {dayQs.length > 0 && (
+          <button onClick={() => openQuestions(dayQs, `Day ${d} Questions (Q${x}–${y})`)} className="btn btn-ghost !py-1 !px-2.5 text-xs text-cyan2">
+            <Eye size={13} />View Day {d} Questions
+          </button>
+        )}
+      </div>
       {sub ? (
         <>
           {sub.note && <p className="mb-3 rounded-lg bg-ink/70 p-3 text-sm text-slate-200">“{sub.note}”</p>}
@@ -167,7 +217,7 @@ function CellModal({ a, s, d, sub, now, act, onClose }) {
 }
 
 /* ---------------- Homework ---------------- */
-function Homework({ D, sortedHw, a, setSelectedHwId, act }) {
+function Homework({ D, sortedHw, a, setSelectedHwId, act, openQuestions }) {
   const local = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const [f, setF] = useState({ title: '', total: 70, days: 7, pts: 10, start: local(new Date()), targetGrade: 'All', targetGroup: 'All' });
   const [sheetFiles, setSheetFiles] = useState([]);
@@ -364,7 +414,7 @@ function Homework({ D, sortedHw, a, setSelectedHwId, act }) {
           {a?.sheets?.length > 0 && (
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span>General Sheet:</span>
-              {a.sheets.map((s, i) => <a key={i} href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded bg-cyan2/15 px-2 py-0.5 text-cyan2 hover:underline"><ExternalLink size={11} />{s.name}</a>)}
+              <button onClick={() => openQuestions(a.sheets, `${a.title} — General Sheet`)} className="inline-flex items-center gap-1 rounded bg-cyan2/15 px-2 py-0.5 text-cyan2 hover:underline"><Eye size={11} />Preview ({a.sheets.length})</button>
             </div>
           )}
           <ul className="space-y-2 text-sm max-h-72 overflow-y-auto pr-1">
@@ -372,6 +422,7 @@ function Homework({ D, sortedHw, a, setSelectedHwId, act }) {
               const [x, y] = questionRange(a, d);
               const t = new Date(new Date(a.start).getTime() + (d - 1) * 86400000);
               const dFiles = a.dayFiles?.[d] || [];
+              const allDayQs = [...dFiles, ...(a.sheets || [])];
               return (
                 <li key={d} className="flex flex-wrap items-center justify-between gap-2 border-b border-neon/10 py-1.5">
                   <div>
@@ -379,11 +430,17 @@ function Homework({ D, sortedHw, a, setSelectedHwId, act }) {
                     <span className="block text-xs text-slate-400">{t.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
+                    {allDayQs.length > 0 && (
+                      <button
+                        onClick={() => openQuestions(allDayQs, `Day ${d} Questions (Q${x}–${y})`)}
+                        className="inline-flex items-center gap-1 rounded bg-emerald-500/20 px-2 py-1 text-xs font-medium text-emerald-300 hover:bg-emerald-500/30"
+                        title="Preview today's questions"
+                      >
+                        <Eye size={12} />View Qs ({allDayQs.length})
+                      </button>
+                    )}
                     {dFiles.length > 0 && (
-                      <>
-                        <a href={dFiles[0].url} target="_blank" rel="noreferrer" className="rounded bg-emerald-500/20 px-2 py-1 text-xs text-emerald-300 hover:bg-emerald-500/30">{dFiles.length} file(s)</a>
-                        <button onClick={() => clearDayFiles(d)} className="text-red-400 p-1" title="Remove day files"><X size={13} /></button>
-                      </>
+                      <button onClick={() => clearDayFiles(d)} className="text-red-400 p-1" title="Remove day files"><X size={13} /></button>
                     )}
                     <button
                       disabled={uploadingDay === d}
@@ -512,18 +569,55 @@ function Students({ D, sortedHw, now, act }) {
 
   function printStudentPdf(targetStudents) {
     const monthName = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    const statusLabels = {
+      submitted: ['Submitted & Graded', 'st-ok'],
+      review: ['Under Review', 'st-rev'],
+      missed: ['Missed (Not Submitted)', 'st-miss'],
+      rejected: ['Rejected (Needs Redo)', 'st-rej'],
+      pending: ['Open / Pending', 'st-pend'],
+      locked: ['Upcoming / Locked', 'st-lock']
+    };
+
     const cards = targetStudents.map((s) => {
       const hw = getStudentHw(s);
       const mine = hw ? D.submissions.filter((x) => x.studentId === s.id && x.assignmentId === hw.id) : [];
       const sc = D.scores.filter((x) => x.studentId === s.id);
       const qz = sc.filter((x) => x.type === 'quiz');
       const mn = sc.filter((x) => x.type === 'monthly');
+
+      const daysRows = hw ? Array.from({ length: hw.days }, (_, i) => {
+        const d = i + 1;
+        const sub = mine.find((x) => x.day === d);
+        const st = cellStatus(hw, sub, d, now);
+        const [qStart, qEnd] = questionRange(hw, d);
+        const [label, cls] = statusLabels[st] || ['—', ''];
+        const ptsText = sub?.status === 'submitted' ? `${sub.points} / ${hw.pts}` : (st === 'missed' || st === 'rejected' ? `0 / ${hw.pts}` : '—');
+        const dateText = sub?.at ? new Date(sub.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '—';
+        const studentNote = sub?.note ? ` — "${sub.note}"` : '';
+        return `<tr>
+          <td><strong>Day ${d}</strong></td>
+          <td>Q${qStart}–${qEnd}</td>
+          <td><span class="pill ${cls}">${label}</span>${studentNote}</td>
+          <td><strong>${ptsText}</strong></td>
+          <td>${dateText}</td>
+        </tr>`;
+      }).join('') : '';
+
+      const submittedCount = hw ? Array.from({ length: hw.days }, (_, i) => i + 1).filter((d) => {
+        const st = cellStatus(hw, mine.find((x) => x.day === d), d, now);
+        return st === 'submitted' || st === 'review';
+      }).length : 0;
+
+      const missedCount = hw ? Array.from({ length: hw.days }, (_, i) => i + 1).filter((d) => {
+        return cellStatus(hw, mine.find((x) => x.day === d), d, now) === 'missed';
+      }).length : 0;
+
       return `
         <div class="card">
           <div class="header">
             <div>
               <h1>Mathmatica</h1>
-              <p class="sub">Monthly Student Performance Report · ${monthName}</p>
+              <p class="sub">Detailed Monthly Performance Report · ${monthName}</p>
             </div>
             <div class="teacher">
               <strong>AI Eng. Anas Ayman</strong><br/>
@@ -538,11 +632,24 @@ function Students({ D, sortedHw, now, act }) {
           </div>
           <div class="stats">
             <div class="stat"><span>Homework Points</span><strong>${earned(mine)} / ${hw ? totalPoints(hw) : 0}</strong></div>
-            <div class="stat"><span>Current Streak</span><strong>${hw ? streak(hw, mine, now) : 0} Days</strong></div>
+            <div class="stat"><span>Days Done / Missed</span><strong>${submittedCount} Done · ${missedCount} Missed</strong></div>
             <div class="stat"><span>Session Quizzes</span><strong>${avgPct(qz) !== null ? avgPct(qz) + '%' : 'N/A'}</strong></div>
             <div class="stat"><span>Monthly Exams</span><strong>${avgPct(mn) !== null ? avgPct(mn) + '%' : 'N/A'}</strong></div>
           </div>
-          ${sc.length ? `<table><thead><tr><th>Assessment</th><th>Type</th><th>Score</th></tr></thead><tbody>${sc.map((r) => `<tr><td>${r.title}</td><td>${r.type === 'quiz' ? 'Session Quiz' : 'Monthly Exam'}</td><td>${r.score} / ${r.max}</td></tr>`).join('')}</tbody></table>` : ''}
+
+          ${hw ? `
+            <h3 class="sec-title">Daily Homework Breakdown · ${hw.title}</h3>
+            <table>
+              <thead><tr><th>Day</th><th>Questions</th><th>Status</th><th>Points</th><th>Submitted At</th></tr></thead>
+              <tbody>${daysRows}</tbody>
+            </table>
+          ` : ''}
+
+          ${sc.length ? `
+            <h3 class="sec-title">Quizzes & Monthly Exams</h3>
+            <table><thead><tr><th>Assessment</th><th>Type</th><th>Score</th><th>Percentage</th></tr></thead><tbody>${sc.map((r) => `<tr><td>${r.title}</td><td>${r.type === 'quiz' ? 'Session Quiz' : 'Monthly Exam'}</td><td>${r.score} / ${r.max}</td><td>${pct(r.score, r.max)}%</td></tr>`).join('')}</tbody></table>
+          ` : ''}
+
           <div class="notes">
             <strong>Teacher Monthly Notes · ملاحظات المعلم:</strong>
             <p>${s.notes ? s.notes.replace(/\n/g, '<br/>') : 'Keep up the good work and maintain daily practice.'}</p>
@@ -553,24 +660,32 @@ function Students({ D, sortedHw, now, act }) {
 
     const w = window.open('', '_blank');
     w.document.write(`
-      <html><head><title>Mathmatica Monthly Report</title>
+      <html><head><title>Mathmatica Detailed Monthly Report</title>
       <style>
-        body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 20px; background: #fff; }
-        .card { border: 2px solid #0284c7; border-radius: 14px; padding: 24px; max-width: 750px; margin: 0 auto 20px; }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 18px; }
-        .header h1 { margin: 0; color: #0284c7; font-size: 26px; }
-        .sub { margin: 4px 0 0; color: #475569; font-size: 13px; }
-        .teacher { text-align: right; font-size: 13px; color: #334155; }
-        .info { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: #f8fafc; padding: 14px; border-radius: 10px; margin-bottom: 18px; font-size: 14px; }
-        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
-        .stat { border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; text-align: center; }
-        .stat span { display: block; font-size: 11px; color: #64748b; margin-bottom: 4px; }
-        .stat strong { font-size: 18px; color: #0f172a; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 18px; font-size: 13px; }
-        th, td { border: 1px solid #cbd5e1; padding: 8px 12px; text-align: left; }
-        th { background: #f1f5f9; }
-        .notes { background: #f0f9ff; border-left: 4px solid #0284c7; padding: 14px; border-radius: 8px; font-size: 14px; }
-        .notes p { margin: 6px 0 0; line-height: 1.6; }
+        body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; margin: 0; padding: 16px; background: #fff; }
+        .card { border: 2px solid #0284c7; border-radius: 14px; padding: 20px; max-width: 780px; margin: 0 auto 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; margin-bottom: 14px; }
+        .header h1 { margin: 0; color: #0284c7; font-size: 24px; }
+        .sub { margin: 3px 0 0; color: #475569; font-size: 12px; }
+        .teacher { text-align: right; font-size: 12px; color: #334155; }
+        .info { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; background: #f8fafc; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; }
+        .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+        .stat { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; text-align: center; }
+        .stat span { display: block; font-size: 10px; color: #64748b; margin-bottom: 3px; }
+        .stat strong { font-size: 15px; color: #0f172a; }
+        .sec-title { font-size: 13px; color: #0369a1; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .4px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 12px; }
+        th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; }
+        th { background: #f1f5f9; font-weight: 600; }
+        .pill { display: inline-block; padding: 2px 7px; border-radius: 99px; font-weight: 600; font-size: 11px; }
+        .st-ok { background: #dcfce7; color: #166534; }
+        .st-rev { background: #e0f2fe; color: #075985; }
+        .st-miss { background: #fee2e2; color: #991b1b; }
+        .st-rej { background: #ffedd5; color: #9a3412; }
+        .st-pend { background: #fef9c3; color: #854d0e; }
+        .st-lock { background: #f1f5f9; color: #475569; }
+        .notes { background: #f0f9ff; border-left: 4px solid #0284c7; padding: 12px; border-radius: 8px; font-size: 13px; margin-top: 10px; }
+        .notes p { margin: 5px 0 0; line-height: 1.5; }
         .page-break { page-break-after: always; }
         @media print { body { padding: 0; } .card { border: 1.5px solid #0284c7; } }
       </style></head><body>${cards}
